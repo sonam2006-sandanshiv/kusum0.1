@@ -16,3 +16,8 @@ b.pending { color: #b8860b; } b.approved { color: #1d8a4e; } b.rejected { color:
 .video-wrap { position: relative; background: #000; border-radius: 12px; overflow: hidden; }
 .video-wrap video { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
 .video-err { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; place-items: center; color: #ffb0b0; font-size: 14px; padding: 12px; text-align: center; }
+
+.guardian-prescriptions { margin-top:24px; }
+.prescription-list { display:grid; gap:10px; margin-top:14px; }
+.prescription-card h3 { margin:0; }
+.prescription-card p { margin:8px 0; }

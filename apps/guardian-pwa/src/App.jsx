@@ -149,6 +149,18 @@ function Live({ access, onLogout }) {
         </div>
         <p className="hint">Live view — for your eyes only. {access.blur_enabled ? 'Staff enabled blur for this bed.' : 'The feed uses the current bed box.'}</p>
         <LiveVideo path={access.stream} blurEnabled={access.blur_enabled} />
+        <section className="guardian-prescriptions">
+          <h2>Prescriptions</h2>
+          <p className="hint">Current list from the hospital care team. Updates appear automatically.</p>
+          {access.prescriptions?.length ? <div className="prescription-list">
+            {access.prescriptions.map((item) => <article className="card prescription-card" key={item.id}>
+              <h3>{item.medication}</h3>
+              <p>{[item.dose, item.route, item.frequency].filter(Boolean).join(' · ')}</p>
+              {(item.start_date || item.end_date) && <p className="hint">{item.start_date || 'No start date'} → {item.end_date || 'No end date'}</p>}
+              {item.instructions && <p>{item.instructions}</p>}
+            </article>)}
+          </div> : <p className="hint">No active prescriptions have been shared yet.</p>}
+        </section>
       </div>
     </div>
   );

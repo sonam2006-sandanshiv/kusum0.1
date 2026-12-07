@@ -56,3 +56,13 @@ button.ghost { background: #e5edf4; color: #18384f; }
 @media (max-width: 580px) { .bed-row { grid-template-columns: 1fr; gap: 6px; } }
 .ok-msg { color: #1d8a4e; font-size: 14px; }
 .grid-cams { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+
+.prescription-form { margin: 16px 0; }
+.prescription-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:12px 0; }
+.prescription-fields label { display:flex; flex-direction:column; gap:6px; font-size:13px; font-weight:600; }
+.prescription-fields input, .prescription-fields textarea { width:100%; }
+.prescription-fields .wide { grid-column:1 / -1; }
+.prescription-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px; margin-top:14px; }
+.prescription-card h3 { margin:0; }
+.prescription-card p { margin:8px 0; }
+.prescription-card.inactive { opacity:.72; }

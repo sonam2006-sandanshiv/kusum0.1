@@ -154,6 +154,87 @@ function Patients() {
   );
 }
 
+function Prescriptions() {
+  const [patients, setPatients] = useState([]);
+  const [patientId, setPatientId] = useState('');
+  const [items, setItems] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const [message, setMessage] = useState('');
+  const blank = { medication: '', dose: '', route: '', frequency: '', instructions: '', start_date: '', end_date: '' };
+  const [form, setForm] = useState(blank);
+  const loadPatients = useCallback(() => api('/patients').then((d) => {
+    setPatients(d.patients);
+    if (!patientId && d.patients.length) setPatientId(String(d.patients[0].id));
+  }), [patientId]);
+  const loadItems = useCallback(() => {
+    if (patientId) api(`/patients/${patientId}/prescriptions`).then((d) => setItems(d.prescriptions)).catch((e) => setMessage(e.message));
+    else setItems([]);
+  }, [patientId]);
+  useEffect(() => { loadPatients(); }, [loadPatients]);
+  useEffect(() => { loadItems(); setEditing(null); setForm(blank); }, [loadItems]);
+  const set = (key) => (e) => setForm((old) => ({ ...old, [key]: e.target.value }));
+  const save = async (e) => {
+    e.preventDefault();
+    try {
+      if (editing) await api(`/patients/${patientId}/prescriptions/${editing.id}`, { method: 'PATCH', body: form });
+      else await api(`/patients/${patientId}/prescriptions`, { method: 'POST', body: form });
+      setMessage(editing ? 'Prescription updated.' : 'Prescription added. It will appear on the linked guardian page shortly.');
+      setEditing(null); setForm(blank); loadItems();
+    } catch (err) { setMessage(err.message); }
+  };
+  const edit = (item) => {
+    setEditing(item);
+    setForm({ medication: item.medication, dose: item.dose || '', route: item.route || '', frequency: item.frequency,
+      instructions: item.instructions || '', start_date: item.start_date || '', end_date: item.end_date || '' });
+    setMessage('');
+  };
+  const toggleActive = async (item) => {
+    try {
+      await api(`/patients/${patientId}/prescriptions/${item.id}`, { method: 'PATCH', body: { active: item.active ? 0 : 1 } });
+      setMessage(item.active ? 'Prescription removed from the guardian view.' : 'Prescription restored to the guardian view.');
+      loadItems();
+    } catch (err) { setMessage(err.message); }
+  };
+  const patient = patients.find((p) => String(p.id) === patientId);
+  return (
+    <section>
+      <h2>Prescriptions</h2>
+      <p className="hint">Manage the patient’s medication list. Changes appear on the linked guardian page automatically.</p>
+      <label>Patient <select value={patientId} onChange={(e) => setPatientId(e.target.value)}>
+        {patients.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.bed_code}</option>)}
+      </select></label>
+      {patient && <p className="hint">Selected: <b>{patient.name}</b> · bed {patient.bed_code} · guardian {patient.guardian_name}</p>}
+      {!patient && <p className="hint">Register a patient first to manage prescriptions.</p>}
+      {patient && <form className="card prescription-form" onSubmit={save}>
+        <h3>{editing ? 'Edit prescription' : 'Add prescription'}</h3>
+        <div className="prescription-fields">
+          <label>Medication<input required value={form.medication} onChange={set('medication')} placeholder="Medication name" /></label>
+          <label>Dose<input value={form.dose} onChange={set('dose')} placeholder="Dose" /></label>
+          <label>Route<input value={form.route} onChange={set('route')} placeholder="e.g. oral" /></label>
+          <label>Frequency<input required value={form.frequency} onChange={set('frequency')} placeholder="e.g. as recorded by care team" /></label>
+          <label>Start date<input type="date" value={form.start_date} onChange={set('start_date')} /></label>
+          <label>End date<input type="date" value={form.end_date} onChange={set('end_date')} /></label>
+          <label className="wide">Instructions<textarea value={form.instructions} onChange={set('instructions')} placeholder="Care-team instructions" rows="2" /></label>
+        </div>
+        <div className="row"><button disabled={!patientId}>{editing ? 'Save changes' : 'Add prescription'}</button>
+          {editing && <button type="button" className="ghost" onClick={() => { setEditing(null); setForm(blank); }}>Cancel edit</button>}</div>
+      </form>}
+      <div className="prescription-list">
+        {items.filter((item) => item.active).length === 0 && patient && <p className="hint">No active prescriptions recorded.</p>}
+        {items.map((item) => <article className={`card prescription-card ${item.active ? '' : 'inactive'}`} key={item.id}>
+          <div className="row"><h3>{item.medication}</h3><span className="spacer" /><b>{item.active ? 'Active' : 'Removed'}</b></div>
+          <p>{[item.dose, item.route, item.frequency].filter(Boolean).join(' · ')}</p>
+          {(item.start_date || item.end_date) && <p className="hint">{item.start_date || 'No start date'} → {item.end_date || 'No end date'}</p>}
+          {item.instructions && <p>{item.instructions}</p>}
+          <div className="row"><button className="ghost" onClick={() => edit(item)}>Edit</button>
+            <button className={item.active ? 'danger' : 'ghost'} onClick={() => toggleActive(item)}>{item.active ? 'Remove' : 'Restore'}</button></div>
+        </article>)}
+      </div>
+      {message && <p className="ok-msg" role="status">{message}</p>}
+    </section>
+  );
+}
+
 function Requests() {
   const [rows, setRows] = useState([]);
   const [sel, setSel] = useState(null);
@@ -397,7 +478,7 @@ export default function App() {
     }).catch(() => {});
   }, []);
   if (!user) return <Login onLogin={(r) => { setUser(r); }} />;
-  const tabs = [['patients', 'Patients'], ['requests', 'Requests'], ['video', 'Video & Boxes'], ['live', 'Live view'], ['audit', 'Audit']];
+  const tabs = [['patients', 'Patients'], ['prescriptions', 'Prescriptions'], ['requests', 'Requests'], ['video', 'Video & Boxes'], ['live', 'Live view'], ['audit', 'Audit']];
   return (
     <div className="app">
       <nav className="row">
@@ -408,6 +489,7 @@ export default function App() {
         <button onClick={() => { localStorage.clear(); setUser(null); }}>Logout</button>
       </nav>
       {tab === 'patients' && <Patients />}
+      {tab === 'prescriptions' && <Prescriptions />}
       {tab === 'requests' && <Requests />}
       {tab === 'video' && <VideoBoxes />}
       {tab === 'live' && <Live />}
