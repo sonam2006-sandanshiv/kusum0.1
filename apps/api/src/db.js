@@ -24,6 +24,14 @@ CREATE TABLE IF NOT EXISTS patients (
   linking_code TEXT NOT NULL UNIQUE, camera_id TEXT NOT NULL DEFAULT 'room_1',
   status TEXT NOT NULL DEFAULT 'active'
 );
+CREATE TABLE IF NOT EXISTS prescriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  medication TEXT NOT NULL, dose TEXT NOT NULL DEFAULT '', route TEXT NOT NULL DEFAULT '',
+  frequency TEXT NOT NULL, instructions TEXT NOT NULL DEFAULT '',
+  start_date TEXT, end_date TEXT, active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bboxes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id INTEGER NOT NULL REFERENCES patients(id),
   camera_id TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,

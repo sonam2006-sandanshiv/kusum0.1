@@ -122,6 +122,59 @@ app.patch('/patients/:id', async (req, reply) => {
   return { ok: true };
 });
 
+// Staff-managed prescriptions are included in the linked guardian's live patient record.
+app.get('/patients/:id/prescriptions', async (req, reply) => {
+  if (!guard(req, reply, 'staff')) return;
+  const patient = db.prepare('SELECT id FROM patients WHERE id=?').get(req.params.id);
+  if (!patient) return reply.code(404).send({ error: 'patient not found' });
+  return { prescriptions: db.prepare('SELECT * FROM prescriptions WHERE patient_id=? ORDER BY active DESC, updated_at DESC, id DESC').all(patient.id) };
+});
+
+app.post('/patients/:id/prescriptions', async (req, reply) => {
+  const s = guard(req, reply, 'staff');
+  if (!s) return;
+  const patient = db.prepare('SELECT id FROM patients WHERE id=?').get(req.params.id);
+  if (!patient) return reply.code(404).send({ error: 'patient not found' });
+  const f = req.body || {};
+  const medication = String(f.medication || '').trim();
+  const frequency = String(f.frequency || '').trim();
+  if (!medication || !frequency) return reply.code(400).send({ error: 'medication and frequency are required' });
+  const ts = nowISO();
+  const r = db.prepare(`INSERT INTO prescriptions
+    (patient_id,medication,dose,route,frequency,instructions,start_date,end_date,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(patient.id, medication, String(f.dose || '').trim(), String(f.route || '').trim(),
+      frequency, String(f.instructions || '').trim(), f.start_date || null, f.end_date || null, ts, ts);
+  audit(`staff:${s.id}`, 'prescription_added', `patient #${patient.id}, prescription #${r.lastInsertRowid}`);
+  return { ok: true, id: r.lastInsertRowid };
+});
+
+app.patch('/patients/:patientId/prescriptions/:id', async (req, reply) => {
+  const s = guard(req, reply, 'staff');
+  if (!s) return;
+  const current = db.prepare('SELECT * FROM prescriptions WHERE id=? AND patient_id=?').get(req.params.id, req.params.patientId);
+  if (!current) return reply.code(404).send({ error: 'prescription not found' });
+  const f = req.body || {};
+  const medication = String(f.medication ?? current.medication).trim();
+  const frequency = String(f.frequency ?? current.frequency).trim();
+  if (!medication || !frequency) return reply.code(400).send({ error: 'medication and frequency are required' });
+  db.prepare(`UPDATE prescriptions SET medication=?,dose=?,route=?,frequency=?,instructions=?,start_date=?,end_date=?,active=?,updated_at=? WHERE id=?`)
+    .run(medication, String(f.dose ?? current.dose).trim(), String(f.route ?? current.route).trim(), frequency,
+      String(f.instructions ?? current.instructions).trim(), f.start_date === undefined ? current.start_date : (f.start_date || null),
+      f.end_date === undefined ? current.end_date : (f.end_date || null), f.active === undefined ? current.active : (f.active ? 1 : 0), nowISO(), current.id);
+  audit(`staff:${s.id}`, 'prescription_updated', `patient #${current.patient_id}, prescription #${current.id}`);
+  return { ok: true };
+});
+
+app.delete('/patients/:patientId/prescriptions/:id', async (req, reply) => {
+  const s = guard(req, reply, 'staff');
+  if (!s) return;
+  const current = db.prepare('SELECT * FROM prescriptions WHERE id=? AND patient_id=?').get(req.params.id, req.params.patientId);
+  if (!current) return reply.code(404).send({ error: 'prescription not found' });
+  db.prepare('UPDATE prescriptions SET active=0,updated_at=? WHERE id=?').run(nowISO(), current.id);
+  audit(`staff:${s.id}`, 'prescription_removed', `patient #${current.patient_id}, prescription #${current.id}`);
+  return { ok: true };
+});
+
 // ---------- staff assigns/updates the bounding box a guardian will see ----------
 app.post('/patients/:id/bbox', async (req, reply) => {
   const s = guard(req, reply, 'staff');
@@ -354,8 +407,10 @@ app.get('/me/access', async (req, reply) => {
     LEFT JOIN bed_slots s ON s.id=p.bed_slot_id AND s.active=1
     WHERE pa.guardian_id = ? AND pa.status = 'active'`).get(s.id);
   if (!a) return { access: null };
+  const prescriptions = db.prepare(`SELECT id, medication, dose, route, frequency, instructions, start_date, end_date
+    FROM prescriptions WHERE patient_id=? AND active=1 ORDER BY medication COLLATE NOCASE`).all(a.patient_id);
   return { access: { stream: `patient_${a.patient_id}`, blur_enabled: !!a.blur_enabled, bbox: { x: a.x, y: a.y, w: a.w, h: a.h },
-    patient: { id: a.patient_id, name: a.patient_name, bed_code: a.bed_code } } };
+    patient: { id: a.patient_id, name: a.patient_name, bed_code: a.bed_code }, prescriptions } };
 });
 
 // ---------- media tokens + MediaMTX auth hook ----------
