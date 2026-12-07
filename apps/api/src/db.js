@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS patients (
   bed_code TEXT NOT NULL UNIQUE, diagnosis TEXT,
   guardian_name TEXT NOT NULL, guardian_phone TEXT NOT NULL, guardian_relation TEXT,
   linking_code TEXT NOT NULL UNIQUE, camera_id TEXT NOT NULL DEFAULT 'room_1',
-  status TEXT NOT NULL DEFAULT 'active'
+  status TEXT NOT NULL DEFAULT 'active', section TEXT, room TEXT,
+  admission_date TEXT, discharge_date TEXT
 );
 CREATE TABLE IF NOT EXISTS prescriptions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,6 +70,8 @@ if (!bedSlotCols.includes('blur_enabled')) db.exec('ALTER TABLE bed_slots ADD CO
 // Bed geometry belongs to a camera/bed slot, not to the patient occupying it.
 const patientCols = db.prepare('PRAGMA table_info(patients)').all().map((c) => c.name);
 if (!patientCols.includes('bed_slot_id')) db.exec('ALTER TABLE patients ADD COLUMN bed_slot_id INTEGER REFERENCES bed_slots(id)');
+for (const [col, type] of [['section','TEXT'],['room','TEXT'],['admission_date','TEXT'],['discharge_date','TEXT']])
+  if (!patientCols.includes(col)) db.exec(`ALTER TABLE patients ADD COLUMN ${col} ${type}`);
 // Preserve any bed geometry from databases created by earlier app versions.
 db.exec(`INSERT INTO bed_slots (camera_id,x,y,w,h,label,created_by)
   SELECT b.camera_id,b.x,b.y,b.w,b.h,COALESCE(b.label,'Bed'),b.created_by FROM bboxes b
@@ -95,6 +98,44 @@ if (db.prepare('SELECT COUNT(*) c FROM staff_users').get().c === 0) {
       'Jordan Demo', '0000000000', 'family member', 'KSM-DEMO01', 'room_1');
   audit('system', 'seed', 'admin user + demo patient created');
   console.log('[db] seeded admin@hospital.test / admin123 and demo patient (code KSM-DEMO01)');
+}
+
+// Repeatable synthetic trial roster: six additional staff and fifteen dated admissions.
+const trialStaff = ['Maya Patel','Noah Kim','Ava Singh','Liam Chen','Isha Rao','Ethan Shah'];
+const addStaff = db.prepare("INSERT OR IGNORE INTO staff_users (name,email,pass_hash,role) VALUES (?,?,?,'staff')");
+trialStaff.forEach((name, i) => addStaff.run(name, `trial.staff${i+1}@hospital.test`, hashPass('TrialStaff123!')));
+const trialPatients = [
+ ['Aarav Mehta',41,'male','A-101','Cardiac observation','Mira Mehta','9000000001','cardiac','Ward A','Room A1',-2,5],
+ ['Diya Nair',29,'female','A-102','Recovery','Kiran Nair','9000000002','surgical','Ward A','Room A1',-1,3],
+ ['Kabir Das',56,'male','A-103','Respiratory care','Rina Das','9000000003','medical','Ward A','Room A1',-4,1],
+ ['Anaya Iyer',35,'female','A-201','Post-operative care','Dev Iyer','9000000004','surgical','Ward A','Room A2',0,4],
+ ['Vivaan Roy',63,'male','A-202','Observation','Leena Roy','9000000005','medical','Ward A','Room A2',-3,2],
+ ['Sara Khan',24,'female','B-101','Hydration therapy','Amin Khan','9000000006','medical','Ward B','Room B1',-1,6],
+ ['Reyansh Bose',48,'male','B-102','Orthopedic recovery','Tara Bose','9000000007','orthopedic','Ward B','Room B1',-5,2],
+ ['Myra Gupta',52,'female','B-103','Cardiac monitoring','Raj Gupta','9000000008','cardiac','Ward B','Room B1',-2,7],
+ ['Arjun Reddy',31,'male','B-201','Minor surgery recovery','Nila Reddy','9000000009','surgical','Ward B','Room B2',1,5],
+ ['Zoya Ali',67,'female','C-101','Respiratory care','Omar Ali','9000000010','medical','Ward C','Room C1',-6,1],
+ ['Ishaan Verma',39,'male','C-102','Observation','Pia Verma','9000000011','medical','Ward C','Room C1',-2,9],
+ ['Tara Menon',45,'female','C-103','Post-operative care','Neil Menon','9000000012','surgical','Ward C','Room C1',0,3],
+ ['Advik Jain',58,'male','C-201','Orthopedic recovery','Ritu Jain','9000000013','orthopedic','Ward C','Room C2',-3,4],
+ ['Kiara Paul',27,'female','D-101','Observation','Ayan Paul','9000000014','medical','Ward D','Room D1',2,8],
+ ['Rohan Sethi',71,'male','D-102','Cardiac observation','Nora Sethi','9000000015','cardiac','Ward D','Room D1',-4,3],
+];
+const addPatient = db.prepare(`INSERT INTO patients
+ (name,age,gender,bed_code,diagnosis,guardian_name,guardian_phone,guardian_relation,linking_code,camera_id,section,room,admission_date,discharge_date)
+ VALUES (?,?,?,?,?,?,?,?,?,'room_1',?,?,?,?) ON CONFLICT(bed_code) DO UPDATE SET
+ name=excluded.name,age=excluded.age,gender=excluded.gender,diagnosis=excluded.diagnosis,
+ guardian_name=excluded.guardian_name,guardian_phone=excluded.guardian_phone,guardian_relation=excluded.guardian_relation,
+ linking_code=excluded.linking_code,camera_id=excluded.camera_id,section=excluded.section,room=excluded.room,
+ admission_date=excluded.admission_date,discharge_date=excluded.discharge_date`);
+const day = 86400000;
+if (!db.prepare("SELECT id FROM audit_logs WHERE action='trial_dataset_seeded' LIMIT 1").get()) {
+ trialPatients.forEach((p,i) => {
+  const admission = new Date(Date.now() + p[10]*day).toISOString().slice(0,10);
+  const discharge = new Date(Date.now() + p[11]*day).toISOString().slice(0,10);
+  addPatient.run(...p.slice(0,8), `TRIAL-${String(i+1).padStart(3,'0')}`, p[8], p[9], admission, discharge);
+ });
+ audit('system','trial_dataset_seeded','6 synthetic staff accounts and 15 synthetic dated patients');
 }
 
 module.exports = { db, audit, now };

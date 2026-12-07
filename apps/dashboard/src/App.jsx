@@ -468,6 +468,22 @@ function Audit() {
   );
 }
 
+function Occupancy() {
+  const [date,setDate]=useState(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()));
+  const [data,setData]=useState(null); const [loadError,setLoadError]=useState('');
+  const [question,setQuestion]=useState(''); const [answer,setAnswer]=useState(''); const [asking,setAsking]=useState(false);
+  useEffect(()=>{api(`/occupancy?date=${date}`).then(setData).catch(e=>setLoadError(e.message));},[date]);
+  const ask=async()=>{if(!question.trim())return;setAsking(true);try{const r=await api('/assistant',{method:'POST',body:{question,date}});setAnswer(r.answer);}catch(e){setAnswer(`Could not answer: ${e.message}`);}finally{setAsking(false);}};
+  if(!data)return <p className="hint">Loading occupancy…</p>;
+  const sections=[...new Set(data.beds.map(b=>b.section))];
+  return <section><h2>Hospital occupancy</h2><p className="hint">Synthetic trial schedule · {data.patient_count} patients · {data.staff_count} staff accounts</p>
+    <label>View occupancy date <input type="date" value={date} onChange={e=>setDate(e.target.value)} /></label>
+    <div className="occupancy-summary"><b>{data.beds.filter(b=>b.occupied).length} occupied</b><b>{data.beds.filter(b=>!b.occupied).length} vacant</b></div>
+    {sections.map(section=><div className="ward" key={section}><h3>{section}</h3><div className="room-grid">{data.beds.filter(b=>b.section===section).reduce((rooms,b)=>{(rooms[b.room]??=[]).push(b);return rooms;},{} ) && Object.entries(data.beds.filter(b=>b.section===section).reduce((rooms,b)=>{(rooms[b.room]??=[]).push(b);return rooms;},{})).map(([room,beds])=><article className="room-card" key={room}><h4>{room}</h4>{beds.map(b=><div key={b.bed_code} className={`occupancy-bed ${b.occupied?'occupied':'vacant'}`}><b>{b.bed_code}</b><span>{b.occupied?b.patient.name:'Vacant'}</span></div>)}</article>)}</div></div>)}
+    <div className="card assistant"><h3>Ward assistant · Groq</h3><p className="hint">Answers use the synthetic trial schedule. Bed status and dates are calculated from the dataset; Groq helps phrase the insight.</p><div className="row"><input value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>e.key==='Enter'&&ask()} placeholder="When will bed D-101 be vacant? Give occupancy insights"/><button onClick={ask} disabled={asking}>{asking?'Thinking…':'Ask'}</button></div>{answer&&<pre>{answer}</pre>}{loadError&&<p className="err">{loadError}</p>}</div>
+  </section>;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [tab, setTab] = useState('patients');
@@ -478,7 +494,7 @@ export default function App() {
     }).catch(() => {});
   }, []);
   if (!user) return <Login onLogin={(r) => { setUser(r); }} />;
-  const tabs = [['patients', 'Patients'], ['prescriptions', 'Prescriptions'], ['requests', 'Requests'], ['video', 'Video & Boxes'], ['live', 'Live view'], ['audit', 'Audit']];
+  const tabs = [['patients', 'Patients'], ['prescriptions', 'Prescriptions'], ['occupancy','Occupancy'], ['requests', 'Requests'], ['video', 'Video & Boxes'], ['live', 'Live view'], ['audit', 'Audit']];
   return (
     <div className="app">
       <nav className="row">
@@ -490,6 +506,7 @@ export default function App() {
       </nav>
       {tab === 'patients' && <Patients />}
       {tab === 'prescriptions' && <Prescriptions />}
+      {tab === 'occupancy' && <Occupancy />}
       {tab === 'requests' && <Requests />}
       {tab === 'video' && <VideoBoxes />}
       {tab === 'live' && <Live />}

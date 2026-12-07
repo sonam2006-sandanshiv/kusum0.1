@@ -1,8 +1,19 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 const Fastify = require('fastify');
 const cors = require('@fastify/cors');
 const { db, audit } = require('./db');
 const { MEDIA_SECRET, hashPass, verifyPass, signSession, signMedia, verify } = require('./auth');
+
+// Optional local-only provider key file; ignored by Git and never sent to browser clients.
+if (!process.env.GROQ_API_KEY) {
+  const envFile=path.join(__dirname,'..','.env.local');
+  if(fs.existsSync(envFile)) {
+    const line=fs.readFileSync(envFile,'utf8').split(/\r?\n/).find(v=>/^GROQ_API_KEY=/.test(v));
+    if(line)process.env.GROQ_API_KEY=line.slice('GROQ_API_KEY='.length).trim().replace(/^['"]|['"]$/g,'');
+  }
+}
 
 const app = Fastify({ logger: { level: 'warn' } });
 app.register(cors, { origin: true });
@@ -11,6 +22,7 @@ app.register(cors, { origin: true });
 const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const normPhone = (s) => String(s || '').replace(/\D/g, '').slice(-10);
 const nowISO = () => new Date().toISOString();
+const todayLocal = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 function session(req) {
   const h = req.headers.authorization || '';
@@ -77,6 +89,69 @@ app.get('/patients', async (req, reply) => {
       FROM patients p LEFT JOIN bboxes b ON b.patient_id = p.id AND b.active = 1
       ORDER BY p.id`).all(),
   };
+});
+
+app.get('/occupancy', async (req, reply) => {
+  if (!guard(req, reply, 'staff')) return;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : todayLocal();
+  const patients = db.prepare(`SELECT id,name,age,gender,bed_code,diagnosis,guardian_name,guardian_phone,section,room,admission_date,discharge_date
+    FROM patients WHERE section IS NOT NULL AND admission_date IS NOT NULL AND discharge_date IS NOT NULL
+    AND status='active' ORDER BY section,room,bed_code`).all();
+  const beds = [];
+  for (const section of ['Ward A','Ward B','Ward C','Ward D']) for (let roomNo=1;roomNo<=2;roomNo++) for(let bedNo=1;bedNo<=3;bedNo++) {
+    const room=`Room ${section.slice(-1)}${roomNo}`, code=`${section.slice(-1)}-${roomNo}0${bedNo}`;
+    const patient=patients.find(p=>p.bed_code===code && p.admission_date<=date && p.discharge_date>=date);
+    beds.push({section,room,bed_code:code,occupied:!!patient,patient:patient||null});
+  }
+  return {date,beds,staff_count:db.prepare('SELECT COUNT(*) n FROM staff_users').get().n,patient_count:patients.length};
+});
+
+app.post('/assistant', async (req, reply) => {
+  if (!guard(req, reply, 'staff')) return;
+  const question=String(req.body?.question||'').trim().slice(0,500);
+  if(!question)return reply.code(400).send({error:'Ask a question first.'});
+  const date=(question.match(/\b\d{4}-\d{2}-\d{2}\b/)||[])[0]||(/^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.date||''))?String(req.body.date):todayLocal());
+  const records=db.prepare(`SELECT name,age,bed_code,diagnosis,section,room,admission_date,discharge_date FROM patients
+    WHERE section IS NOT NULL AND admission_date IS NOT NULL AND discharge_date IS NOT NULL AND status='active'`).all();
+  const active=records.filter(p=>p.admission_date<=date&&p.discharge_date>=date);
+  const allBeds=[];for(const section of ['Ward A','Ward B','Ward C','Ward D'])for(let r=1;r<=2;r++)for(let b=1;b<=3;b++)allBeds.push(`${section.slice(-1)}-${r}0${b}`);
+  const q=question.toLowerCase();
+  const code=(question.match(/\b[A-D]-[12]0[1-3]\b/i)||[])[0]?.toUpperCase();
+  const room=(question.match(/room\s+[a-d]\d/i)||[])[0]?.replace(/\s+/g,' ').toLowerCase();
+  let facts;
+  if(code && /vacan|availab|free|when/.test(q)) {
+    const stays=records.filter(p=>p.bed_code===code).sort((a,b)=>a.admission_date.localeCompare(b.admission_date));
+    const stay=stays.find(p=>p.admission_date<=date&&p.discharge_date>=date);
+    const next=stays.find(p=>p.admission_date>date);
+    const plusDay=d=>new Date(Date.parse(`${d}T00:00:00Z`)+86400000).toISOString().slice(0,10);
+    facts=stay?`${code} is occupied by ${stay.name} through planned discharge ${stay.discharge_date}; vacant from ${plusDay(stay.discharge_date)}.`
+      :next?`${code} is vacant on ${date}${next.admission_date>date?` until scheduled admission ${next.admission_date}`:''}; after ${next.name}'s planned discharge ${next.discharge_date}, vacant again from ${plusDay(next.discharge_date)}.`
+      :`${code} is vacant on ${date}; no later admission is listed for this bed.`;
+  } else if(/insight|summary|occup|overview|trend/.test(q)) {
+    const upcoming=records.filter(p=>p.discharge_date>date&&p.discharge_date<=new Date(Date.parse(`${date}T00:00:00Z`)+7*86400000).toISOString().slice(0,10));
+    const arrivals=records.filter(p=>p.admission_date>date&&p.admission_date<=new Date(Date.parse(`${date}T00:00:00Z`)+7*86400000).toISOString().slice(0,10));
+    const byWard=['Ward A','Ward B','Ward C','Ward D'].map(w=>`${w}: ${active.filter(p=>p.section===w).length}/6 occupied`).join('; ');
+    facts=`As of ${date}, ${active.length}/${allBeds.length} trial beds occupied (${Math.round(active.length/allBeds.length*100)}%); ${allBeds.length-active.length} vacant. ${byWard}. Next 7 days: ${upcoming.length} planned discharges, ${arrivals.length} planned admissions.`;
+  } else if(/available|vacan|free/.test(q)) {
+    const free=allBeds.filter(c=>!active.some(p=>p.bed_code===c));
+    facts=free.length?`On ${date}, ${free.length} trial beds vacant: ${free.join(', ')}.`:`No trial beds vacant on ${date}.`;
+  } else if(room) {
+    const roomKey=room.replace('room ','').toUpperCase();const found=active.filter(p=>p.room.toUpperCase()===`ROOM ${roomKey}`);
+    facts=found.length?found.map(p=>`${p.name}, ${p.bed_code}; age ${p.age}; listed diagnosis ${p.diagnosis}; planned discharge ${p.discharge_date}.`).join(' '):`${room.toUpperCase()} has no trial patients on ${date}.`;
+  } else {
+    const p=records.find(x=>q.includes(x.name.toLowerCase()));
+    facts=p?`${p.name}, ${p.room}, ${p.section}, ${p.bed_code}; age ${p.age}; diagnosis ${p.diagnosis}; admitted ${p.admission_date}; planned discharge ${p.discharge_date}.`:'No matching trial record. Ask about a patient, room, availability date, or occupancy insights.';
+  }
+  const key=process.env.GROQ_API_KEY;
+  if(!key)return {answer:facts,source:'local trial dataset',date};
+  try {
+    const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-20b',max_tokens:120,messages:[
+      {role:'system',content:'Rephrase FACTS clearly and concisely using plain text only. FACTS are authoritative. Never change dates, bed status, names, or counts. Trial records are synthetic. No medical advice.'},
+      {role:'user',content:`Question: ${question}\nFACTS: ${facts}`}
+    ]})});
+    const payload=await response.json();
+    return {answer:response.ok?(payload.choices?.[0]?.message?.content||facts).replace(/\*\*/g,''):facts,source:response.ok?'synthetic dataset + Groq':'local dataset (Groq unavailable)',date};
+  } catch { return {answer:facts,source:'local dataset (Groq unavailable)',date}; }
 });
 
 app.post('/patients', async (req, reply) => {
