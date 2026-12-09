@@ -1,4 +1,4 @@
-# kusum0.1  
+# kusum 
    
 ## Kusum 0.1 — Patient Monitoring Prototype (software-only)
 
