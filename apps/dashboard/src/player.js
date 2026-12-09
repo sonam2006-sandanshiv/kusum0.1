@@ -1,5 +1,7 @@
 // Minimal WHEP (WebRTC-HTTP Egress Protocol) player for MediaMTX.
 // Token goes in the query string; MediaMTX forwards it to our API's /media/auth hook.
+const MEDIA_BASE = (import.meta.env.VITE_MEDIA_URL || `http://${location.hostname}:8889`).replace(/\/$/, '');
+
 export async function playWhep(video, path, getToken) {
   const pc = new RTCPeerConnection();
   pc.addTransceiver('video', { direction: 'recvonly' });
@@ -10,7 +12,7 @@ export async function playWhep(video, path, getToken) {
   };
   await pc.setLocalDescription(await pc.createOffer());
   const token = await getToken(path);
-  const res = await fetch(`http://${location.hostname}:8889/${path}/whep?token=${encodeURIComponent(token)}`, {
+  const res = await fetch(`${MEDIA_BASE}/${path}/whep?token=${encodeURIComponent(token)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/sdp' },
     body: pc.localDescription.sdp,

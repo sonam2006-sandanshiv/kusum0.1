@@ -31,10 +31,19 @@ tr[onClick] { cursor: pointer; }
 .bbox-suggest:hover { background: rgba(74, 163, 255, .25); }
 .bbox-suggest span { position: absolute; top: -21px; left: 0; background: #4aa3ff; color: #08213a; font-size: 11px; font-weight: 700; padding: 2px 5px; border-radius: 4px; white-space: nowrap; }
 .bbox-overlay span { position: absolute; top: -22px; left: 0; background: #35d07f; color: #06281a; font-size: 11px; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-.bbox-overlay.blur-mask { backdrop-filter: blur(18px); border-color: #7c3aed; }
+.bbox-overlay.blur-mask { -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); background: rgba(30, 20, 55, .22); border-color: #7c3aed; z-index: 3; }
 .bbox-overlay.blur-mask span { background: #6d28d9; color: #fff; }
-.bbox-overlay.draft { border-color: #f0a429; }
+.bbox-overlay.draft { border: 2px solid #f0a429; background: rgba(240, 164, 41, .12); pointer-events: auto; touch-action: none; cursor: move; z-index: 5; }
 .bbox-overlay.draft span { background: #f0a429; color: #241600; }
+.bbox-handle { position: absolute; width: 12px; height: 12px; min-width: 12px; min-height: 12px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #d97706; z-index: 6; touch-action: none; }
+.bbox-handle.handle-nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.bbox-handle.handle-n { left: calc(50% - 6px); top: -7px; cursor: ns-resize; }
+.bbox-handle.handle-ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.bbox-handle.handle-e { right: -7px; top: calc(50% - 6px); cursor: ew-resize; }
+.bbox-handle.handle-se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.bbox-handle.handle-s { left: calc(50% - 6px); bottom: -7px; cursor: ns-resize; }
+.bbox-handle.handle-sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.bbox-handle.handle-w { left: -7px; top: calc(50% - 6px); cursor: ew-resize; }
 .bbox-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .search-row { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; font-weight: 600; }
 .search-row input { width: min(360px, 100%); }

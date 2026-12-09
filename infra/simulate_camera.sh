@@ -3,7 +3,11 @@
 # Usage: SOURCE_PASSWORD=<MEDIA_SECRET> ./simulate_camera.sh [room_1]
 set -e
 ROOM="${1:-room_1}"
-SECRET="${SOURCE_PASSWORD:-${MEDIA_SECRET:-devmedia}}"
+SECRET="${SOURCE_PASSWORD:-${MEDIA_SECRET:-}}"
+if [ -z "$SECRET" ]; then
+  echo "Set MEDIA_SECRET or SOURCE_PASSWORD before publishing." >&2
+  exit 1
+fi
 MEDIA_HOST="${MEDIA_HOST:-127.0.0.1}"
 echo "Publishing room '$ROOM' to rtsp://$MEDIA_HOST:8554/$ROOM"
 if [ -n "$SAMPLE" ]; then

@@ -22,7 +22,7 @@ Also serves a tiny HTTP API on :5600:
 Usage:
   python worker.py --camera room_1 --mock          # empty-scene demo, no classifier
   python worker.py --camera room_1 --model         # GantMan NSFW classifier
-Env: MEDIA_SECRET (publish secret, default devmedia), BED_MODEL (path to .pt)
+Env: MEDIA_SECRET (required publish secret), BED_MODEL (path to .pt)
 """
 import argparse
 import json
@@ -274,7 +274,9 @@ def main():
     ap.add_argument("--no-beds", action="store_true", help="disable YOLO bed detection")
     args = ap.parse_args()
 
-    secret = os.environ.get("MEDIA_SECRET", "devmedia")
+    secret = os.environ.get("MEDIA_SECRET")
+    if not secret:
+        raise SystemExit("Set MEDIA_SECRET before starting the vision worker.")
     src = args.src or f"rtsp://{MEDIA_HOST}:8554/{args.camera}"
     mode = "mock" if args.mock else "model"
     detect_nudity = make_nudity_detector(mode, args.nsfw_model)

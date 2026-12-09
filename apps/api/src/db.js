@@ -5,8 +5,9 @@ const { DatabaseSync } = require('node:sqlite');
 const { hashPass } = require('./auth');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
-const db = new DatabaseSync(path.join(DATA_DIR, 'kusum.db'));
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'kusum.db');
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+const db = new DatabaseSync(DB_PATH);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS staff_users (
@@ -87,23 +88,45 @@ const audit = (actor, action, detail = '') =>
   db.prepare('INSERT INTO audit_logs (ts, actor, action, detail) VALUES (?, ?, ?, ?)')
     .run(now(), actor, action, detail);
 
-// First-boot seed: one hospital admin + one demo patient (matches README walkthrough).
-if (db.prepare('SELECT COUNT(*) c FROM staff_users').get().c === 0) {
+// Hospital credentials come from the environment, never a source-code default.
+const adminEmail = String(process.env.HOSPITAL_ADMIN_EMAIL || '').trim().toLowerCase();
+const adminPassword = process.env.HOSPITAL_ADMIN_PASSWORD || '';
+if (!adminEmail || !adminPassword) {
+  throw new Error('Set HOSPITAL_ADMIN_EMAIL and HOSPITAL_ADMIN_PASSWORD in apps/api/.env.local or the deployment environment.');
+}
+if (process.env.NODE_ENV === 'production' && adminPassword.length < 16) {
+  throw new Error('HOSPITAL_ADMIN_PASSWORD must be at least 16 characters in production.');
+}
+const hadStaff = db.prepare('SELECT COUNT(*) c FROM staff_users').get().c > 0;
+const existingAdmin = db.prepare("SELECT id FROM staff_users WHERE role='admin' ORDER BY id LIMIT 1").get();
+if (existingAdmin) {
+  db.prepare('UPDATE staff_users SET email=?, pass_hash=? WHERE id=?')
+    .run(adminEmail, hashPass(adminPassword), existingAdmin.id);
+} else {
   db.prepare('INSERT INTO staff_users (name, email, pass_hash, role) VALUES (?, ?, ?, ?)')
-    .run('Head Nurse', 'admin@hospital.test', hashPass('admin123'), 'admin');
+    .run('Hospital Administrator', adminEmail, hashPass(adminPassword), 'admin');
+}
+const seedSyntheticData = process.env.ALLOW_SYNTHETIC_DATA === 'true';
+if (!hadStaff && seedSyntheticData) {
   db.prepare(`INSERT INTO patients
       (name, age, gender, bed_code, diagnosis, guardian_name, guardian_phone, guardian_relation, linking_code, camera_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run('Alex Demo', 34, 'unspecified', 'DEMO-101', 'Demo observation',
       'Jordan Demo', '0000000000', 'family member', 'KSM-DEMO01', 'room_1');
   audit('system', 'seed', 'admin user + demo patient created');
-  console.log('[db] seeded admin@hospital.test / admin123 and demo patient (code KSM-DEMO01)');
+  console.log(`[db] configured hospital admin ${adminEmail}; seeded local-only demo patient`);
 }
 
 // Repeatable synthetic trial roster: six additional staff and fifteen dated admissions.
+if (seedSyntheticData) {
 const trialStaff = ['Maya Patel','Noah Kim','Ava Singh','Liam Chen','Isha Rao','Ethan Shah'];
 const addStaff = db.prepare("INSERT OR IGNORE INTO staff_users (name,email,pass_hash,role) VALUES (?,?,?,'staff')");
-trialStaff.forEach((name, i) => addStaff.run(name, `trial.staff${i+1}@hospital.test`, hashPass('TrialStaff123!')));
+const trialStaffPassword = process.env.TRIAL_STAFF_PASSWORD || '';
+if (trialStaffPassword) trialStaff.forEach((name, i) => {
+  const email = `trial.staff${i+1}@hospital.test`;
+  addStaff.run(name, email, hashPass(trialStaffPassword));
+  db.prepare('UPDATE staff_users SET pass_hash=? WHERE email=?').run(hashPass(trialStaffPassword), email);
+});
 const trialPatients = [
  ['Aarav Mehta',41,'male','A-101','Cardiac observation','Mira Mehta','9000000001','cardiac','Ward A','Room A1',-2,5],
  ['Diya Nair',29,'female','A-102','Recovery','Kiran Nair','9000000002','surgical','Ward A','Room A1',-1,3],
@@ -136,6 +159,7 @@ if (!db.prepare("SELECT id FROM audit_logs WHERE action='trial_dataset_seeded' L
   addPatient.run(...p.slice(0,8), `TRIAL-${String(i+1).padStart(3,'0')}`, p[8], p[9], admission, discharge);
  });
  audit('system','trial_dataset_seeded','6 synthetic staff accounts and 15 synthetic dated patients');
+}
 }
 
 module.exports = { db, audit, now };

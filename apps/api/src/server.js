@@ -1,22 +1,18 @@
 'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
+const { loadLocalEnv, validateProductionEnv } = require('./config');
+loadLocalEnv();
+validateProductionEnv();
 const Fastify = require('fastify');
 const cors = require('@fastify/cors');
 const { db, audit } = require('./db');
 const { MEDIA_SECRET, hashPass, verifyPass, signSession, signMedia, verify } = require('./auth');
-
-// Optional local-only provider key file; ignored by Git and never sent to browser clients.
-if (!process.env.GROQ_API_KEY) {
-  const envFile=path.join(__dirname,'..','.env.local');
-  if(fs.existsSync(envFile)) {
-    const line=fs.readFileSync(envFile,'utf8').split(/\r?\n/).find(v=>/^GROQ_API_KEY=/.test(v));
-    if(line)process.env.GROQ_API_KEY=line.slice('GROQ_API_KEY='.length).trim().replace(/^['"]|['"]$/g,'');
-  }
-}
+const { createPatientStreamSupervisor } = require('./patient-streams');
+const patientStreams = createPatientStreamSupervisor(db);
 
 const app = Fastify({ logger: { level: 'warn' } });
-app.register(cors, { origin: true });
+const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean);
+const corsOrigin = (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin));
+app.register(cors, { origin: process.env.NODE_ENV === 'production' ? corsOrigin : true });
 
 // ---------- helpers ----------
 const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -579,6 +575,15 @@ app.get('/audit', async (req, reply) => {
 });
 app.get('/health', async () => ({ ok: true, ts: nowISO() }));
 
-app.listen({ port: process.env.PORT || 3001, host: process.env.HOST || '127.0.0.1' })
-  .then(() => console.log('[api] listening on http://localhost:3001'))
+app.addHook('onClose', async () => patientStreams.stop());
+
+app.listen({ port: process.env.PORT || 3001, host: process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1') })
+  .then(() => {
+    patientStreams.start();
+    console.log('[api] listening on http://localhost:3001');
+  })
   .catch((err) => { console.error(err); process.exit(1); });
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => app.close().finally(() => process.exit(0)));
+}

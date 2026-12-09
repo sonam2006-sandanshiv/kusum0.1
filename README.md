@@ -51,6 +51,21 @@ infra                mediamtx.yml, camera simulator scripts, downloaded binaries
    drop both `.exe` into `infra/bin/`.
 
 ## Run (6 terminals, from the repo root)
+Before starting the API, create `apps/api/.env.local` with local-only values:
+
+```env
+HOSPITAL_ADMIN_EMAIL=admin@hospital.test
+HOSPITAL_ADMIN_PASSWORD=<your-long-random-local-password>
+APP_SECRET=<at-least-32-random-characters>
+MEDIA_SECRET=devmedia
+ALLOW_SYNTHETIC_DATA=true
+TRIAL_STAFF_PASSWORD=<your-long-random-trial-password>
+```
+
+This file is ignored by Git. The API refuses to start without an admin email and
+password; production mode also requires strong app/media secrets. Synthetic trial
+patients and staff are inserted only when `ALLOW_SYNTHETIC_DATA=true`.
+
 ```sh
 # 1. Media server
 cd infra && bin/mediamtx.exe mediamtx.yml
@@ -63,7 +78,7 @@ cd infra && set MEDIA_SECRET=devmedia && set SAMPLE=..\demo-snapshots\room_1.png
 set MEDIA_SECRET=devmedia
 python services/vision/worker.py --camera room_1 --model
 
-# 4. API (seeds admin + demo patient on first boot)
+# 4. API (uses credentials from apps/api/.env.local)
 cd apps/api && npm start          # http://localhost:3001
 
 # 5. Frontends
@@ -78,9 +93,9 @@ cd apps/guardian-pwa && npm run dev   # http://localhost:5174  (guardians)
 > terminal** so it picks up the change. Git Bash users can also run components
 > directly: `node src/server.js` (api), `node node_modules/vite/bin/vite.js`
 > (frontends).
-1. **Staff** — sign in at :5173 with `admin@hospital.test` / `admin123`.
-   These are prototype-only demo credentials. The synthetic patient *Alex Demo*
-   (bed DEMO-101, code `KSM-DEMO01`) is pre-seeded.
+1. **Staff** — sign in at :5173 with the email and password from
+   `apps/api/.env.local`. The synthetic patient *Alex Demo* (bed DEMO-101,
+   code `KSM-DEMO01`) appears only when `ALLOW_SYNTHETIC_DATA=true`.
 2. **Guardian** — at :5174 create an account, then start verification using the
    synthetic demo record: linking code `KSM-DEMO01`, patient name `Alex Demo`,
    guardian name `Jordan Demo`, phone `0000000000`. A wrong entry is rejected client-side
@@ -104,7 +119,10 @@ cd apps/guardian-pwa && npm run dev   # http://localhost:5174  (guardians)
 - Guardian access is re-checked against the DB at every playback start, so
   revocation is immediate.
 - Passwords use scrypt; media tokens are HMAC-signed and expire in 2 minutes.
-- **Not yet production-hardened:** HTTPS/TLS termination, rate limiting and
+- Hospital admin credentials and token secrets are environment-configured; the
+  local default password has been removed. Trial data is opt-in and blocked in
+  production mode.
+- **Still needs production work:** HTTPS/TLS termination, rate limiting and
   lockout, HIPAA/GDPR compliance review, GPU inference at scale, edge (in-
   hospital) blur, push notifications, app-store packaging.
 

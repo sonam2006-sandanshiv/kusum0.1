@@ -5,7 +5,10 @@ setlocal
 set ROOM=%1
 if "%ROOM%"=="" set ROOM=room_1
 if "%SOURCE_PASSWORD%"=="" if not "%MEDIA_SECRET%"=="" set SOURCE_PASSWORD=%MEDIA_SECRET%
-if "%SOURCE_PASSWORD%"=="" set SOURCE_PASSWORD=devmedia
+if "%SOURCE_PASSWORD%"=="" (
+  echo Set MEDIA_SECRET or SOURCE_PASSWORD before publishing.
+  exit /b 1
+)
 if "%MEDIA_HOST%"=="" set MEDIA_HOST=127.0.0.1
 if not defined FFMPEG set "FFMPEG=%~dp0bin\ffmpeg.exe"
 if not exist "%FFMPEG%" set "FFMPEG=ffmpeg"

@@ -1,12 +1,14 @@
 'use strict';
 const crypto = require('node:crypto');
 
-const MEDIA_SECRET = process.env.MEDIA_SECRET || 'devmedia';
+const MEDIA_SECRET = process.env.MEDIA_SECRET || '';
+const APP_SECRET = process.env.APP_SECRET || '';
+if (!APP_SECRET || !MEDIA_SECRET) throw new Error('APP_SECRET and MEDIA_SECRET must be configured.');
 const SESSION_TTL = 12 * 3600; // 12h
 const MEDIA_TTL = 120;         // media tokens are short-lived by design
 
 const b64 = (buf) => Buffer.from(buf).toString('base64url');
-const hmac = (data) => crypto.createHmac('sha256', MEDIA_SECRET).update(data).digest('base64url');
+const hmac = (data) => crypto.createHmac('sha256', APP_SECRET).update(data).digest('base64url');
 
 // ---- passwords (scrypt, no native deps) ----
 function hashPass(pw) {

@@ -18,7 +18,7 @@ function LiveVideo({ path, boxes = [], overlay, className = '' }) {
     <div className={`video-wrap ${className}`}>
       <video ref={vRef} autoPlay muted playsInline />
       {overlay && boxes.map((b, i) => (
-        <div key={i} className="bbox-overlay" style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}>
+        <div key={i} className={`bbox-overlay ${b.blur_enabled ? 'blur-mask' : ''}`} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}>
           {b.label && <span>{b.label}</span>}
         </div>
       ))}
@@ -33,6 +33,7 @@ function BboxEditor({ camera, onRect, value, drawing = false, saved = [], select
   const cRef = useRef(null);
   const [rect, setRect] = useState(null);
   const drag = useRef(null);
+  const editDrag = useRef(null);
   const [err, setErr] = useState('');
   useEffect(() => setRect(value || null), [value]);
 
@@ -67,14 +68,51 @@ function BboxEditor({ camera, onRect, value, drawing = false, saved = [], select
     if (next.w > 0.02 && next.h > 0.02) { setRect(next); onRect(next); }
     drag.current = null;
   };
+  const editDown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    editDrag.current = { mode: e.target.dataset.handle || 'move', start: pos(e), rect };
+  };
+  const editMove = (e) => {
+    const active = editDrag.current;
+    if (!active) return;
+    const point = pos(e);
+    const dx = point.x - active.start.x;
+    const dy = point.y - active.start.y;
+    const original = active.rect;
+    let left = original.x, top = original.y, right = original.x + original.w, bottom = original.y + original.h;
+    if (active.mode === 'move') {
+      left = Math.max(0, Math.min(1 - original.w, original.x + dx));
+      top = Math.max(0, Math.min(1 - original.h, original.y + dy));
+      right = left + original.w;
+      bottom = top + original.h;
+    } else {
+      if (active.mode.includes('w')) left = Math.max(0, Math.min(right - 0.02, left + dx));
+      if (active.mode.includes('e')) right = Math.min(1, Math.max(left + 0.02, right + dx));
+      if (active.mode.includes('n')) top = Math.max(0, Math.min(bottom - 0.02, top + dy));
+      if (active.mode.includes('s')) bottom = Math.min(1, Math.max(top + 0.02, bottom + dy));
+    }
+    const next = { x: left, y: top, w: right - left, h: bottom - top };
+    setRect(next);
+    onRect(next);
+  };
+  const editUp = (e) => {
+    if (!editDrag.current) return;
+    editDrag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
 
   return (
     <div className="video-wrap">
       <video ref={vRef} autoPlay muted playsInline />
       {saved.map((b) => <div key={b.id} className={`bbox-overlay ${b.id === selectedSlotId ? 'selected' : ''} ${b.blur_enabled ? 'blur-mask' : ''}`} style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}><span>{b.patient_name || b.label}{b.blur_enabled ? ' · Blurred' : ''}</span></div>)}
-      <canvas ref={cRef} className="bbox-canvas" style={{ pointerEvents: drawing ? 'auto' : 'none', cursor: drawing ? 'crosshair' : 'default' }}
+      <canvas ref={cRef} className="bbox-canvas" style={{ pointerEvents: drawing && !rect ? 'auto' : 'none', cursor: drawing && !rect ? 'crosshair' : 'default' }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-      {rect && <div className="bbox-overlay draft" style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` }}><span>New bed box</span></div>}
+      {rect && <div className="bbox-overlay draft" onPointerDown={editDown} onPointerMove={editMove} onPointerUp={editUp} onPointerCancel={editUp} style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` }}>
+        <span>Draft · drag to move</span>
+        {['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((handle) => <button type="button" key={handle} data-handle={handle} aria-label={`Resize bed box ${handle}`} className={`bbox-handle handle-${handle}`} />)}
+      </div>}
       {err && <div className="video-err">{err}</div>}
       <p className="hint">{drawing ? 'Drag around one bed, then keep the box.' : 'Choose Draw box to mark a bed manually.'}</p>
     </div>
@@ -83,8 +121,8 @@ function BboxEditor({ camera, onRect, value, drawing = false, saved = [], select
 
 /* ---------- views ---------- */
 function Login({ onLogin }) {
-  const [email, setEmail] = useState('admin@hospital.test');
-  const [pass, setPass] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [pass, setPass] = useState('');
   const [err, setErr] = useState('');
   const submit = async (e) => {
     e.preventDefault();
@@ -98,8 +136,8 @@ function Login({ onLogin }) {
   return (
     <form className="card login" onSubmit={submit}>
       <h1>Kusum <small>Hospital Dashboard</small></h1>
-      <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="staff email" />
-      <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="password" />
+      <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="hospital staff email" />
+      <input type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="password" />
       {err && <p className="err">{err}</p>}
       <button>Sign in</button>
     </form>
@@ -385,7 +423,7 @@ function VideoBoxes() {
   const recordPatient = rows.find((p) => p.id === recordPatientId) || null;
   return (
     <section>
-      <h2>Video & bounding boxes</h2>
+      <h2>Live · Bed boxes</h2>
       <p className="hint">Choose a camera, adjust YOLO boxes or draw bed positions, then keep them. Saved bed positions stay when patients change and can be edited anytime.</p>
       <div className="row"><label>Camera <select value={camera} onChange={(e) => { setCamera(e.target.value); setRect(null); setBeds([]); }}>
         {[...new Set(rows.map((p) => p.camera_id))].map((c) => <option key={c}>{c}</option>)}
@@ -445,7 +483,7 @@ function Live() {
             <h3>{cam}</h3>
             <LiveVideo path={`${cam}_blurred`} overlay
               boxes={(data.bed_slots || []).filter((b) => b.camera_id === cam)
-                .map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.patient_name ? `${b.patient_name} · ${b.bed_code}` : b.label }))} />
+                .map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, blur_enabled: b.blur_enabled, label: b.patient_name ? `${b.patient_name} · ${b.bed_code}` : b.label }))} />
           </div>
         ))}
       </div>
@@ -494,7 +532,7 @@ export default function App() {
     }).catch(() => {});
   }, []);
   if (!user) return <Login onLogin={(r) => { setUser(r); }} />;
-  const tabs = [['patients', 'Patients'], ['prescriptions', 'Prescriptions'], ['occupancy','Occupancy'], ['requests', 'Requests'], ['video', 'Video & Boxes'], ['live', 'Live view'], ['audit', 'Audit']];
+  const tabs = [['patients', 'Patients'], ['prescriptions', 'Prescriptions'], ['occupancy','Occupancy'], ['requests', 'Requests'], ['video', 'Live'], ['live', 'Ward view'], ['audit', 'Audit']];
   return (
     <div className="app">
       <nav className="row">

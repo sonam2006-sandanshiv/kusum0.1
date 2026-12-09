@@ -7,17 +7,31 @@ const tokenFor = async (path) => (await api(`/media/token?path=${encodeURICompon
 function LiveVideo({ path, blurEnabled }) {
   const vRef = useRef(null);
   const [err, setErr] = useState('');
-  const [pc, setPc] = useState(null);
-  const connect = useCallback(() => {
-    if (pc) pc.close();
-    setErr('');
-    playWhep(vRef.current, path, tokenFor).then(setPc).catch((e) => setErr(e.message));
-  }, [path]); // eslint-disable-line
-  useEffect(() => { connect(); return () => pc && pc.close(); }, [connect]); // eslint-disable-line
+  const [retryNow, setRetryNow] = useState(0);
+  useEffect(() => {
+    let active = true;
+    let connection;
+    let timer;
+    const connect = async () => {
+      setErr('Connecting to the patient camera…');
+      try {
+        connection = await playWhep(vRef.current, path, tokenFor);
+        if (!active) connection.close();
+        else setErr('');
+      } catch (error) {
+        if (!active) return;
+        setErr(error.message);
+        // A patient crop can take a few seconds to start after approval or API restart.
+        if (error.status !== 401 && error.status !== 403) timer = setTimeout(connect, 2500);
+      }
+    };
+    connect();
+    return () => { active = false; clearTimeout(timer); connection?.close(); };
+  }, [path, retryNow]);
   return (
     <div className="video-wrap">
       <video ref={vRef} autoPlay muted playsInline style={blurEnabled ? { filter: 'blur(18px)' } : undefined} />
-      {err && <div className="video-err">{err}<br /><button onClick={connect}>Retry</button></div>}
+      {err && <div className="video-err">{err}<br /><button onClick={() => setRetryNow((n) => n + 1)}>Retry</button></div>}
     </div>
   );
 }
