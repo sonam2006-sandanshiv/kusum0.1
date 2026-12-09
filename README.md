@@ -3,7 +3,7 @@
 ## Kusum 0.1 — Patient Monitoring Prototype (software-only)
 
 Hospital-side camera monitoring with privacy-safe guardian viewing.
-
+  
 - **Hospital dashboard** (staff): register patients + guardian info, verify guardian
   access requests (side-by-side), assign each patient a **strict bounding box**
   (YOLO auto-detection of ALL beds + manual draw) over the live blurred view,
