@@ -1,133 +1,202 @@
-# kusum 
-   
-## Kusum 0.1 — Patient Monitoring Prototype (software-only)
+# Kusum
 
-Hospital-side camera monitoring with privacy-safe guardian viewing.
-  
-- **Hospital dashboard** (staff): register patients + guardian info, verify guardian
-  access requests (side-by-side), assign each patient a **strict bounding box**
-  (YOLO auto-detection of ALL beds + manual draw) over the live blurred view,
-  watch the whole ward, full audit log.
-- **Guardian PWA**: guardian signs in, submits matching identity info, hospital
-  staff approve, and the guardian sees ONLY the cropped stream of their own
-  patient's bed — never the full frame, never other patients.
-- **Vision worker**: pulls the camera RTSP feed, runs YOLO bed detection (keeps
-  every bed box, not just one) + NudeNet nudity detection, blurs nudity
-  server-side, and publishes the safe ward stream plus per-patient crops.
-  **Fail-closed:** any detector error = full-frame blur, never raw passthrough.
+### A clearer, more private way to follow a hospital stay
 
+Kusum is a hospital-monitoring prototype with two web apps: one for hospital
+staff and one for a patient's guardian. Staff can manage patient records, mark
+bed areas on a camera view, and approve guardian access. After approval, the
+guardian experience is designed to show only the assigned patient's bed view.
+
+> **Prototype notice:** Kusum is a demo project, not a certified medical or
+> security system. Use synthetic data only. Camera processing, privacy blur,
+> storage, and access controls must be reviewed before any real patient data or
+> camera feeds are used.
+
+## Try Kusum
+
+| App | Link | What it is for |
+| --- | --- | --- |
+| Hospital dashboard | [Open staff dashboard](https://kusum0-1.vercel.app/) | Hospital staff manage patients, bed areas, access requests, prescriptions, and occupancy. |
+| Guardian app | [Open guardian app](https://kusum0-1-wsho.vercel.app/) | Guardians sign in, request access, and view the patient information shared by staff. |
+
+The hospital dashboard needs staff sign-in. A guardian must have an account and
+approved access before patient information or a live view is available.
+
+## Demo videos
+
+Website walkthrough videos are coming soon. Add the video links here when they
+are ready.
+
+- **Hospital dashboard:** video link coming soon
+- **Guardian app:** video link coming soon
+
+## What you can do
+
+### For hospital staff
+
+- Add and update patient records.
+- Review guardian access requests and approve or reject them.
+- Draw a rectangle around a bed in the camera image, then move or resize it
+  before saving. Saved bed locations stay with the bed when patients change.
+- Assign a patient to a saved bed area and enable blur for that area.
+- Review prescriptions, bed occupancy, and audit history.
+
+### For guardians
+
+- Create an account and submit the details requested by the hospital.
+- See shared patient information and prescriptions after staff approval.
+- View a patient-specific camera crop when the media service is configured and
+  that patient's stream is online.
+
+## How the bed view works
+
+A **bounding box** is a rectangle that marks a bed in the camera image. Staff
+can draw one by hand or choose a suggested bed box when the optional YOLO bed
+detector is running. Staff review and save the box before it is used.
+
+After approval, the API grants a short-lived video token for that patient's
+stream. The video service uses the saved rectangle to create the patient crop.
+Guardians are not intended to receive the full ward view. The local demo's live
+video depends on MediaMTX and FFmpeg being online; deploying the websites alone
+does not start those services.
+
+## Privacy blur and detection
+
+The project includes a per-bed blur control and an optional server-side
+nudity-blur worker. The linked GantMan NSFW model classifies a full frame; it
+does not locate nudity inside a frame, so the worker blurs the full frame when
+its configured threshold is reached. The worker and model must be installed and
+running for automatic camera-frame blur. A browser overlay or blur setting is
+not a replacement for a verified server-side privacy pipeline.
+
+YOLO bed suggestions also require the vision worker and its bed model. Manual
+bed drawing is available in the staff dashboard without YOLO.
+
+## How the pieces connect
+
+```mermaid
+flowchart LR
+  Camera[Camera or demo image] --> Media[MediaMTX video service]
+  Media --> Worker[Optional vision worker<br/>YOLO beds and NSFW blur]
+  Worker --> Safe[Blurred room stream and patient crops]
+  Safe --> Guardian[Guardian app<br/>approved patient view]
+  Staff[Hospital dashboard] --> API[Node API and SQLite]
+  Guardian --> API
+  API --> Media
 ```
-IP camera (or simulated RTSP)                     guardian PWA ─┐
-        │  raw, internal only                                   ├─ WebRTC (token-gated)
-        ▼                                             dashboard ─┘
-[MediaMTX :8554] → [vision worker: YOLO beds + GantMan NSFW classifier + per-bed crops]
-                          │  publishes room_X_blurred, patient_<id>
-                          ▼
-                  [MediaMTX :8889 WebRTC] ← auth hook → [Fastify API :3001 + SQLite]
-```
 
-## Repo layout
-```
-apps/api             Fastify API + node:sqlite (auth, patients, requests, tokens, audit)
-apps/dashboard       React+Vite staff dashboard (:5173)
-apps/guardian-pwa    React+Vite guardian PWA (:5174)
-services/vision      Python worker: worker.py (+ models/best.pt YOLO bed model)
-infra                mediamtx.yml, camera simulator scripts, downloaded binaries in bin/
-```
+The **vision worker** is a separate Python process. The **API** stores accounts,
+patient records, saved bed boxes, access requests, and audit entries. **Vercel**
+hosts the two frontends; the current deployment notes are in
+[DEPLOYMENT.md](DEPLOYMENT.md).
 
-## One-time setup
-1. Node deps: `cd apps/api && npm i` (repeat in `apps/dashboard`, `apps/guardian-pwa`)
-   — already installed if this repo was set up by the assistant.
-2. Python deps: `pip install -r services/vision/requirements.txt`.
-   Download the GantMan MobileNet v2 Keras model from the repository's model
-   links and save it as `services/vision/models/nsfw_mobilenet2.224x224.h5`.
-   The worker blurs the whole frame when the classifier says porn/hentai or a
-   high-confidence `sexy` result; the linked model classifies whole images and
-   does not provide local nudity coordinates. If the model or runtime is
-   unavailable, the worker fails closed and blurs the whole frame.
-3. Binaries: `infra/bin/mediamtx.exe` and `infra/bin/ffmpeg.exe` are downloaded
-   portable builds. If missing, get MediaMTX from
-   https://github.com/bluenviron/mediamtx/releases and ffmpeg from gyan.dev and
-   drop both `.exe` into `infra/bin/`.
+## Run locally
 
-## Run (6 terminals, from the repo root)
-Before starting the API, create `apps/api/.env.local` with local-only values:
+### Requirements
+
+- Node.js 22 or newer and npm.
+- MediaMTX and FFmpeg for live video.
+- Python and the packages in `services/vision/requirements.txt` if using the
+  vision worker.
+- The YOLO bed model is included at `services/vision/models/best.pt`. Automatic
+  nudity classification also needs the GantMan model file at
+  `services/vision/models/nsfw_mobilenet2.224x224.h5`; that file is not included.
+
+### Configure the API
+
+Create `apps/api/.env.local`. It is ignored by Git; never commit it.
 
 ```env
 HOSPITAL_ADMIN_EMAIL=admin@hospital.test
-HOSPITAL_ADMIN_PASSWORD=<your-long-random-local-password>
-APP_SECRET=<at-least-32-random-characters>
+HOSPITAL_ADMIN_PASSWORD=replace-with-a-strong-local-password
+APP_SECRET=replace-with-a-long-random-secret
 MEDIA_SECRET=devmedia
 ALLOW_SYNTHETIC_DATA=true
-TRIAL_STAFF_PASSWORD=<your-long-random-trial-password>
+TRIAL_STAFF_PASSWORD=replace-with-a-strong-local-trial-password
+# Optional: GROQ_API_KEY=your-server-side-key
 ```
 
-This file is ignored by Git. The API refuses to start without an admin email and
-password; production mode also requires strong app/media secrets. Synthetic trial
-patients and staff are inserted only when `ALLOW_SYNTHETIC_DATA=true`.
+The API requires the admin credentials and both secrets. Synthetic trial data
+is for local demos and is blocked when `NODE_ENV=production`. If you use Groq,
+keep `GROQ_API_KEY` on the API server; never put it in a `VITE_` frontend
+variable.
 
-```sh
-# 1. Media server
-cd infra && bin/mediamtx.exe mediamtx.yml
+### Start the services
 
-# 2. Simulated camera from the supplied still image (or set SAMPLE to an MP4)
-cd infra && set MEDIA_SECRET=devmedia && set SAMPLE=..\demo-snapshots\room_1.png && simulate_camera.cmd room_1
-# (a real IP camera instead: just publish/pull its RTSP stream as room_1)
+Start each service in its own PowerShell terminal from the repository folder.
+The commands below use the demo media password `devmedia`; keep it local and
+replace it with a long random secret for any hosted setup.
 
-# 3. Vision worker (GantMan image classifier; missing model triggers full-frame blur)
-set MEDIA_SECRET=devmedia
-python services/vision/worker.py --camera room_1 --model
+1. **MediaMTX:** start the local video server.
 
-# 4. API (uses credentials from apps/api/.env.local)
-cd apps/api && npm start          # http://localhost:3001
+   ```powershell
+   cd infra
+   .\bin\mediamtx.exe .\mediamtx.yml
+   ```
 
-# 5. Frontends
-cd apps/dashboard && npm run dev      # http://localhost:5173  (staff)
-cd apps/guardian-pwa && npm run dev   # http://localhost:5174  (guardians)
-```
+2. **Camera simulator:** in another terminal, publish the sample ward image as
+   a looping demo stream.
 
-## Demo walkthrough
-> **Node PATH note (this machine):** `node` was missing from the Windows PATH, so
-> `npm start` / `npm run dev` failed with *"'node' is not recognized"*. This was
-> fixed by appending `C:\Program Files\nodejs` to the user PATH — **open a new
-> terminal** so it picks up the change. Git Bash users can also run components
-> directly: `node src/server.js` (api), `node node_modules/vite/bin/vite.js`
-> (frontends).
-1. **Staff** — sign in at :5173 with the email and password from
-   `apps/api/.env.local`. The synthetic patient *Alex Demo* (bed DEMO-101,
-   code `KSM-DEMO01`) appears only when `ALLOW_SYNTHETIC_DATA=true`.
-2. **Guardian** — at :5174 create an account, then start verification using the
-   synthetic demo record: linking code `KSM-DEMO01`, patient name `Alex Demo`,
-   guardian name `Jordan Demo`, phone `0000000000`. A wrong entry is rejected client-side
-   against the hospital record. Status becomes **PENDING**.
-3. **Staff** — open *Video & Boxes*. Run YOLO, click a bed suggestion or drag
-   a box, then choose **Keep bed box** (or **Reset draft**). Search for a
-   patient and assign the saved bed. Positions remain saved when patients
-   leave; staff can redraw and apply a new position at any time.
-4. **Staff** — open *Requests*, verify submitted vs. record side-by-side and
-   approve using that patient's saved bed box. A manual box can still be drawn
-   during review when no bed position has been saved.
-5. **Guardian** — refresh: the live cropped view of that bed unlocks. Only
-   pixels inside the assigned box are ever sent; the full blurred ward view is
-   staff-only. Rejecting/revoking access kills playback on next connection.
-6. Staff *Live view* shows the whole ward (privacy-blurred) with bed overlays;
-   *Audit* records every login, approval, and edit.
+   ```powershell
+   cd infra
+   $env:MEDIA_SECRET = 'devmedia'
+   $env:SAMPLE = '..\demo-snapshots\room_1.png'
+   .\simulate_camera.cmd room_1
+   ```
 
-## Security notes (prototype scope)
-- Raw camera video never leaves the ingest side; only blurred streams are
-  distributed, through MediaMTX's auth hook with short-lived scoped tokens.
-- Guardian access is re-checked against the DB at every playback start, so
-  revocation is immediate.
-- Passwords use scrypt; media tokens are HMAC-signed and expire in 2 minutes.
-- Hospital admin credentials and token secrets are environment-configured; the
-  local default password has been removed. Trial data is opt-in and blocked in
-  production mode.
-- **Still needs production work:** HTTPS/TLS termination, rate limiting and
-  lockout, HIPAA/GDPR compliance review, GPU inference at scale, edge (in-
-  hospital) blur, push notifications, app-store packaging.
+3. **API:** install its packages once, then start the API.
 
-## Single-bed detection bug — what was fixed
-Bed detection runs on the full image and overlapping tiles, then suppresses
-duplicate boxes with NMS. Confidence is tunable (`BED_CONF` in `worker.py`).
-The staff editor supports manual boxes and persistent camera bed slots that
-remain independent of patient records.
+   ```powershell
+   cd apps/api
+   npm install
+   npm start
+   ```
+
+4. **Staff site:** run the dashboard and open `http://localhost:5173`.
+
+   ```powershell
+   cd apps/dashboard
+   npm install
+   npm run dev
+   ```
+
+5. **Guardian site:** run the guardian app and open `http://localhost:5174`.
+
+   ```powershell
+   cd apps/guardian-pwa
+   npm install
+   npm run dev
+   ```
+
+6. **Optional vision worker:** from the repository folder, install the Python
+   packages once and place the GantMan model file at the path above.
+
+   ```powershell
+   python -m pip install -r services/vision/requirements.txt
+   $env:MEDIA_SECRET = 'devmedia'
+   python services/vision/worker.py --camera room_1 --model
+   ```
+
+If the vision worker or model is unavailable, automatic bed detection and
+nudity classification are unavailable. Don't treat an unprocessed feed as
+privacy-safe.
+
+## Technology
+
+- **React and Vite** power the hospital and guardian web apps.
+- **Fastify and SQLite** provide the local API and demo database.
+- **MediaMTX and WebRTC/WHEP** deliver live video with short-lived access tokens.
+- **YOLO** suggests bed locations; staff can draw and adjust boxes manually.
+- **GantMan NSFW model** provides optional frame-level explicit-content scoring.
+
+## Deployment status and limits
+
+The two frontend links above are deployed on Vercel. The API is intended to run
+as a separate service. Live video additionally needs a reachable MediaMTX/FFmpeg
+host with its WebRTC media ports configured. See [DEPLOYMENT.md](DEPLOYMENT.md)
+for the current Vercel and Render setup notes.
+
+Render's free service storage can reset, and production mode does not seed the
+local synthetic trial roster. A new hosted database therefore needs its own
+approved demo-data setup. Do not use real patient records or camera footage in
+this prototype.
