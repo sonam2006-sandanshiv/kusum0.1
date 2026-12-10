@@ -27,8 +27,21 @@ approved access before patient information or a live view is available.
 Website walkthrough videos are coming soon. Add the video links here when they
 are ready.
 
-- **Hospital dashboard:** video link coming soon
-- **Guardian app:** video link coming soon
+- **Hospital dashboard:**
+- live working demo 
+  
+
+https://github.com/user-attachments/assets/33daa6c7-cf02-48a8-9de5-29e211d8d818
+
+
+
+- **Guardian app:**
+- live working demo 
+
+
+https://github.com/user-attachments/assets/046b0c4d-8584-4b86-94e6-4f865855d2d4
+
+
 
 ## What you can do
 
